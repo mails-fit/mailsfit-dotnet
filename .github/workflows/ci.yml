@@ -1,42 +1,26 @@
-name: CI
+name: ci
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  secret-scan:
-    name: Secret scan
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   test:
-    name: Test (net8.0)
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dotnet: ["8.0.x", "10.0.x"]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-dotnet@3e891b0cb619bf60e2c25674b222b8940e2c1c25 # v4.1.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
-      # Library multi-targets net8.0;netstandard2.0 — trim CI to net8.0 for
-      # 0.1.0; the netstandard2.0 target still builds as part of `dotnet pack`
-      # in release.yml. Widen the CI matrix on demand.
-      - name: Restore
-        run: dotnet restore EmailZeno.sln
-      - name: Build
-        run: dotnet build EmailZeno.sln --no-restore -f net8.0 -c Release
-      - name: Test
-        run: dotnet test test/EmailZeno.Tests.csproj --no-restore -f net8.0 -c Release
+          dotnet-version: ${{ matrix.dotnet }}
+      - run: dotnet restore MailsFit.sln
+      - name: Lint
+        run: dotnet format MailsFit.sln --verify-no-changes --no-restore
+      - run: dotnet build MailsFit.sln -c Release --no-restore
+      - run: dotnet test MailsFit.sln -c Release --no-build
+      - run: dotnet build examples/Quickstart -c Release

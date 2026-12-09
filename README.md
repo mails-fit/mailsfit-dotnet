@@ -1,136 +1,122 @@
-# EmailZeno .NET SDK
+# mails.fit .NET SDK
 
-Official .NET client for the [EmailZeno](https://emailzeno.com) real-time SMTP email verification API.
-Every probe uses `EHLO → MAIL FROM → RCPT TO → QUIT` — no `DATA` is ever sent, so your sender reputation stays clean.
-
-Targets `net8.0` and `netstandard2.0` (.NET Framework 4.6.1+, .NET Core 2.0+, Xamarin, Unity). Async-first, zero
-runtime dependencies beyond `System.Text.Json`.
+Official .NET client for the [mails.fit](https://mails.fit) email verification API. Targets `net8.0` and `netstandard2.0`, async with `CancellationToken`, System.Text.Json, nullable annotations, SourceLink. Full API guides: https://mails.fit/docs
 
 ## Install
 
-```
-dotnet add package EmailZeno
+```bash
+dotnet add package MailsFit
 ```
 
 ## Quickstart
 
 ```csharp
-using EmailZeno;
+using MailsFit;
 
-using var client = new EmailZenoClient("ec_live_your_api_key");
+using var client = new MailsFitClient(); // reads MAILSFIT_API_KEY
 
-var result = await client.VerifyAsync("someone@example.com");
-Console.WriteLine($"{result.Status} {result.QualityScore} {result.IsDeliverable()}");
+// One address. Waits for the result, polling if the check takes longer than the server wait.
+var result = await client.VerifyAsync("jane@example.com");
+Console.WriteLine($"{result.Status} {result.Reason} {result.Score}");
+
+// A list. Processing runs in the background; WaitUntilDoneAsync polls until done or failed.
+var list = await client.Lists.CreateAsync(["jane@example.com", "joe@example.org"], "Leads");
+var done = await client.Lists.WaitUntilDoneAsync(list.Id!);
+await using var csv = File.Create("deliverable.csv");
+await client.Lists.DownloadToAsync(done.Id!, csv, filter: "deliverable");
 ```
 
-`result` exposes both EmailZeno fields (`Status`, `QualityScore`, `Signals`, …) and Emailable-compatible
-aliases (`State`, `Reason`, `Score`, …). Use `result.IsDeliverable()` / `IsRisky()` / `IsValid()` for quick booleans.
+### Dependency injection
 
-## Bulk verification
-
-Bulk is asynchronous: submit returns a **job handle** (not results). Poll for results.
+`MailsFitClient` works as a typed client with `IHttpClientFactory`:
 
 ```csharp
-var submitted = await client.VerifyBulkAsync(new[] { "a@example.com", "b@example.com" });
-// or: await client.VerifyBulkAsync("a@example.com\nb@example.com"); // CSV string, split SDK-side
-
-if (!submitted.IsTestMode)
-{
-    // live mode: async job handle
-    var finished = await client.WaitForJobAsync(submitted.Job!.Id!, new WaitForJobOptions { TimeoutMs = 300_000 });
-    var page1 = await client.GetJobResultsAsync(finished.Id!.ToString()!, page: 1, perPage: 50);
-    foreach (var row in page1.Data) Console.WriteLine(row.Email + " " + row.Status);
-}
-else
-{
-    // test mode (ec_test_ keys): results are inlined, no job_id
-    foreach (var row in submitted.TestModeResult!.Results) Console.WriteLine(row.Email + " " + row.Status);
-}
+services.AddSingleton(new MailsFitClientOptions { ApiKey = configuration["MailsFit:ApiKey"] });
+services.AddHttpClient<MailsFitClient>();
 ```
 
-`emails` accepts any `IEnumerable<string>` (≤100,000 entries) or a CSV string that the SDK splits before
-sending — the server rejects a raw CSV string with a 422.
+An injected `HttpClient` is never disposed by the SDK, and its `BaseAddress` and `Timeout` are not used: the SDK builds absolute URLs and applies `MailsFitClientOptions.Timeout` per request.
+
+## Verifying webhook signatures
+
+Deliveries (account webhooks and REST hooks) carry `X-Mailsfit-Timestamp` and `X-Mailsfit-Signature: sha256=<hex HMAC-SHA256 of "{timestamp}.{body}">`. Check them against the raw request body, before parsing it:
+
+```csharp
+// ASP.NET Core minimal API
+app.MapPost("/webhooks/mailsfit", async (HttpRequest request) =>
+{
+    using var reader = new StreamReader(request.Body);
+    var body = await reader.ReadToEndAsync();
+    var ok = Webhooks.VerifyWebhookSignature(
+        body,
+        request.Headers["X-Mailsfit-Signature"],
+        Environment.GetEnvironmentVariable("MAILSFIT_WEBHOOK_SECRET"),
+        request.Headers["X-Mailsfit-Timestamp"]); // rejects timestamps more than 5 minutes off; pass a TimeSpan to change
+    return ok ? Results.Ok() : Results.Unauthorized();
+});
+```
 
 ## Error handling
+
+All errors derive from `MailsFitException`. API error responses are `ApiException` subclasses carrying `StatusCode`, `Code`, `Message` and `RequestId`:
+
+| Status | Exception |
+|---|---|
+| 401 | `AuthenticationException` |
+| 402 | `InsufficientCreditsException` |
+| 403 | `PermissionException` |
+| 404 | `NotFoundException` |
+| 400, 422 | `ValidationException` |
+| 429 | `RateLimitException` (`RetryAfter`) |
+| others | `ApiException` |
+
+Request timeouts and polling helpers that give up (`VerifyAsync` on a pending check, `WaitUntilDoneAsync`) throw `MailsFitTimeoutException`; the work may still finish, so fetch it again by id later. Connection failures are `MailsFitException`. Cancelling your `CancellationToken` throws `OperationCanceledException`.
 
 ```csharp
 try
 {
-    await client.VerifyAsync("someone@example.com");
+    await client.VerifyAsync("jane@example.com");
 }
-catch (InsufficientCreditsException ex)
+catch (InsufficientCreditsException)
 {
-    Console.Error.WriteLine($"out of credits: required={ex.Required} balance={ex.Balance}");
+    // add credits
 }
-catch (RateLimitException ex)
+catch (ApiException e)
 {
-    Console.Error.WriteLine($"rate limited, retry after {ex.RetryAfter}s");
-}
-catch (EmailZenoException ex)
-{
-    Console.Error.WriteLine($"{ex.StatusCode} {ex.ErrorCode} {ex.Message}");
+    Console.Error.WriteLine($"{e.StatusCode} {e.Code}: {e.Message}");
 }
 ```
-
-Exceptions: `AuthenticationException` (401), `InsufficientCreditsException` (402), `PermissionException` (403),
-`ValidationException` (422, exposes `Errors`), `RateLimitException` (429, exposes `RetryAfter`),
-`ServiceUnavailableException` (503/504), `EmailZenoTimeoutException`, `ConnectionException` — all extend
-`EmailZenoException`.
-
-> **Retry note:** the SDK auto-retries only idempotent GETs (`429`/`503`/`5xx`, honoring `Retry-After`,
-> up to `MaxRetries`). `VerifyAsync` / `VerifyBulkAsync` / `Autoresponders.PushJobAsync` are **never**
-> auto-retried — they charge credits or write to third parties, so a blind retry after a timeout could
-> double-charge or duplicate work. Handle their failures yourself.
 
 ## Configuration
 
 ```csharp
-using var client = new EmailZenoClient("ec_live_your_api_key", new EmailZenoClientOptions
+var client = new MailsFitClient(new MailsFitClientOptions
 {
-    BaseUrl = "https://app.emailzeno.com/api", // must be https unless AllowInsecure
-    TimeoutSeconds = 15,       // per-request
-    BulkTimeoutSeconds = 60,   // for VerifyBulkAsync submit
-    MaxRetries = 2,            // GET-only auto-retry attempts
-    UserAgent = "my-app/1.0",
-    AllowInsecure = false,     // set true only for local http:// testing
+    ApiKey = "mf_live_...",                    // default: MAILSFIT_API_KEY
+    BaseUrl = "https://api.mails.fit",         // https only, unless AllowInsecureHttp = true
+    Timeout = TimeSpan.FromSeconds(30),        // per request
+    MaxRetries = 2,                            // 429 and 503 (honouring Retry-After), failed GET requests
+    PollInterval = TimeSpan.FromSeconds(2),    // VerifyAsync / WaitUntilDoneAsync polling
 });
 ```
 
-An `HttpClient` can also be injected (third constructor parameter) — primarily useful for tests that need
-to substitute a mocked `HttpMessageHandler`. When omitted, the client creates and owns its own `HttpClient`,
-disposed when the client is disposed.
+Retries use exponential backoff with jitter (capped at 8 s); a `Retry-After` longer than 60 s is returned as `RateLimitException` instead of blocking. `VerifyAsync`, `VerifyBatchAsync` and list creation send a random `Idempotency-Key` per call, reused by that call's retries, so a retry never charges twice; set `VerifyOptions.IdempotencyKey` to dedupe across processes. The API key is only sent in the `Authorization` header and never logged.
 
-## Autoresponders (permission-gated)
+## API coverage
 
-Requires an OAuth-connected ESP and the `autoresponders.view` / `autoresponders.push` permissions on the key.
+| Area | Methods |
+|---|---|
+| Verify | `VerifyAsync`, `VerifyNoWaitAsync`, `VerifyBatchAsync` (up to 100), `GetVerificationAsync`, `GetCreditsAsync` |
+| Lists | `Lists.CreateAsync`, `UploadAsync` (CSV/XLSX; buffered in memory, the API caps files at 50 MB), `ListAsync`, `GetAsync`, `WaitUntilDoneAsync`, `DownloadToAsync`, `GetMonitorAsync`, `SetMonitorAsync`, `DeleteMonitorAsync` |
+| REST hooks | `Hooks.SubscribeAsync`, `UnsubscribeAsync`; `Webhooks.VerifyWebhookSignature` |
+| Blocklist monitors | `Monitors.ListAsync`, `CreateAsync`, `GetAsync`, `DeleteAsync`, `VerifyAsync` |
+| Enrich | `EnrichAsync(domain, email?)` |
+| Placement tests | `PlacementTests.ListAsync`, `CreateAsync`, `GetAsync`, `MarkSentAsync` |
+| Tools | `Tools.RunAsync`, `SpamTrapCheckerAsync`, `EmailFinderAsync`, `DomainSearchAsync`, `GetRunAsync` |
+| Finder tasks | `FinderTasks.CreateAsync`, `GetAsync`, `WaitUntilDoneAsync` |
 
-```csharp
-var connections = await client.Autoresponders.ListConnectionsAsync();
-var lists = await client.Autoresponders.ListListsAsync(connections[0].Id!.ToString()!);
-var push = await client.Autoresponders.PushJobAsync(
-    submitted.Job!.Id!,
-    new AutoresponderPushRequest(connections[0].Id!.ToString()!, lists[0].Id!.ToString()!));
-var status = await client.Autoresponders.GetPushAsync(push.Id!.ToString()!);
-```
-
-`PushJobAsync` is credit/ESP-write-mutating and is never auto-retried.
-
-## Migrating from Emailable
-
-Change the base URL to `https://app.emailzeno.com/api` and use an `ec_live_` key. The response includes
-Emailable-style `State` / `Reason` / `Score` fields, so most code needs no other change.
-
-## Get an API key
-
-Sign up at [emailzeno.com](https://emailzeno.com) → **API & Usage**. Keys are prefixed `ec_live_`
-(production) or `ec_test_` (test mode — synthetic results, no credits used, reduced response fields).
-
-## Links
-
-- API docs: https://emailzeno.com/docs
-- All SDKs: https://emailzeno.com/docs/sdks
-- OpenAPI spec: https://emailzeno.com/openapi.yaml
+An example program is in [`examples/Quickstart`](examples/Quickstart/Program.cs).
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT © mails.fit

@@ -1,35 +1,32 @@
-name: Release
+name: release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
 
 permissions:
   contents: read
+  id-token: write # NuGet trusted publishing (OIDC)
 
 jobs:
   publish:
-    name: Publish to NuGet
     runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      contents: read
-      # NuGet does not yet offer OIDC trusted publishing for CLI push; kept for
-      # forward-compat once it lands. Publish currently uses NUGET_API_KEY.
-      id-token: write
+    environment: nuget
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-dotnet@3e891b0cb619bf60e2c25674b222b8940e2c1c25 # v4.1.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
-      - name: Restore
-        run: dotnet restore EmailZeno.sln
-      - name: Test
-        run: dotnet test test/EmailZeno.Tests.csproj --no-restore -f net8.0 -c Release
-      - name: Pack
-        run: dotnet pack src/EmailZeno.csproj --no-restore -c Release -o ./artifacts
-      - name: Push to NuGet
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        run: dotnet nuget push "./artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          dotnet-version: "10.0.x"
+      - name: Check tag matches package version
+        run: |
+          version=$(grep -oP '(?<=<Version>)[^<]+' src/MailsFit/MailsFit.csproj)
+          test "v${version}" = "${GITHUB_REF_NAME}"
+      - run: dotnet test MailsFit.sln -c Release
+      - run: dotnet pack src/MailsFit -c Release -o artifacts
+      - name: NuGet login (trusted publishing)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: Publish
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

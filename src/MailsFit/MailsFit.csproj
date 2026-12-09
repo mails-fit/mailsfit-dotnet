@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>MailsFit</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <Deterministic>true</Deterministic>
+    <!-- CA1510: ArgumentNullException.ThrowIfNull does not exist on netstandard2.0. -->
+    <NoWarn>$(NoWarn);CA1510</NoWarn>
+
+    <PackageId>MailsFit</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>mails.fit</Authors>
+    <Company>mails.fit</Company>
+    <Copyright>© mails.fit</Copyright>
+    <Description>Official .NET client for the mails.fit email verification API.</Description>
+    <PackageTags>email;verification;validation;deliverability;mailsfit</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://mails.fit/docs</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/mailsfit/mailsfit-dotnet</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+
+    <!-- SourceLink: the .NET 8+ SDK embeds GitHub source links; these publish them with symbols. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="MailsFit.Tests" />
+  </ItemGroup>
+
+</Project>

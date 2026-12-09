@@ -1,4 +1,10 @@
 bin/
 obj/
+artifacts/
+TestResults/
 *.user
+*.suo
 .vs/
+.idea/
+.vscode/
+.DS_Store
