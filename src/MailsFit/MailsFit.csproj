@@ -23,7 +23,7 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://mails.fit/docs</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <RepositoryUrl>https://github.com/mailsfit/mailsfit-dotnet</RepositoryUrl>
+    <RepositoryUrl>https://github.com/mails-fit/mailsfit-dotnet</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
 
     <!-- SourceLink: the .NET 8+ SDK embeds GitHub source links; these publish them with symbols. -->
