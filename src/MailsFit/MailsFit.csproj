@@ -18,11 +18,13 @@
     <Authors>mails.fit</Authors>
     <Company>mails.fit</Company>
     <Copyright>© mails.fit</Copyright>
-    <Description>Official .NET client for the mails.fit email verification API.</Description>
-    <PackageTags>email;verification;validation;deliverability;mailsfit</PackageTags>
+    <Description>Official mails.fit .NET SDK: email verification API client for C#. Verify email addresses, clean email lists in bulk, detect catch-all, disposable and role addresses, find email addresses, run SPF/DKIM/DMARC and blacklist checks, and verify signed webhooks.</Description>
+    <Title>mails.fit Email Verification API client</Title>
+    <PackageTags>email-verification;email-validation;email-verifier;bulk-email-verification;email-list-cleaning;disposable-email;catch-all;smtp;email-finder;deliverability;spf;dkim;dmarc;blacklist;mcp;mailsfit;mails.fit</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://mails.fit/docs</PackageProjectUrl>
+    <PackageProjectUrl>https://mails.fit</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
     <RepositoryUrl>https://github.com/mails-fit/mailsfit-dotnet</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
 
@@ -43,6 +45,7 @@
 
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../assets/logo.png" Pack="true" PackagePath="/icon.png" Visible="false" />
     <InternalsVisibleTo Include="MailsFit.Tests" />
   </ItemGroup>
 
